@@ -33,6 +33,17 @@ MAX_SPREAD_TO_STOP = 0.10
 
 
 # ==========================================
+# PRICE SANITY CHECK
+# ==========================================
+
+# Reject the trade if the live price is further than this many
+# M15 ATRs from the last completed M15 close. A jump that large
+# in one candle almost always means a bad quote or an extreme
+# news spike. 0.0 turns the check off.
+MAX_PRICE_JUMP_ATR = 2.0
+
+
+# ==========================================
 # DATA REQUIREMENTS
 # ==========================================
 

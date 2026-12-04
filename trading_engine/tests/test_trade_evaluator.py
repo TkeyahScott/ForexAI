@@ -358,6 +358,55 @@ class TestSpreadFilter(unittest.TestCase):
 
 
 # ==========================================
+# PRICE SANITY CHECK
+# ==========================================
+
+class TestPriceSanity(unittest.TestCase):
+
+    # The last M15 close is 1.1050 and the M15 ATR is 0.0006.
+
+    def test_far_off_quote_rejected(self):
+        # Both prices agree with each other (tiny spread) but sit
+        # about 8 ATR above the last candle: a bad quote.
+        broker = FakeBroker(bid=1.11000, ask=1.11002)
+
+        result = evaluate(broker=broker)
+
+        self.assertEqual(result["reasons"], ["PRICE_JUMP"])
+        self.assertGreater(result["price_jump_atr"], 2.0)
+
+    def test_normal_move_allowed(self):
+        # About 0.8 ATR from the last close is an ordinary move.
+        broker = FakeBroker(bid=1.10548, ask=1.10550)
+
+        self.assertEqual(evaluate(broker=broker)["decision"], "BUY")
+
+    def test_limit_comes_from_config(self):
+        broker = FakeBroker(bid=1.10548, ask=1.10550)
+
+        with patch.object(cfg, "MAX_PRICE_JUMP_ATR", 0.5):
+            result = evaluate(broker=broker)
+
+        self.assertEqual(result["reasons"], ["PRICE_JUMP"])
+
+    def test_check_can_be_turned_off(self):
+        broker = FakeBroker(bid=1.11000, ask=1.11002)
+
+        with patch.object(cfg, "MAX_PRICE_JUMP_ATR", 0.0):
+            result = evaluate(broker=broker)
+
+        self.assertEqual(result["decision"], "BUY")
+
+    def test_far_off_sell_quote_rejected(self):
+        # Bearish setup with a quote far below the last close.
+        broker = FakeBroker(bid=1.08000, ask=1.08002)
+
+        result = evaluate(make_data(values=BEARISH), broker)
+
+        self.assertEqual(result["reasons"], ["PRICE_JUMP"])
+
+
+# ==========================================
 # BROKER AND RISK REASONS
 # ==========================================
 

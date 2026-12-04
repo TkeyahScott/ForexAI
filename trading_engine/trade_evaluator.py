@@ -19,11 +19,12 @@
 #   4. London or New York is open (session filter).
 #   5. The H4 trend is strong enough (optional filter).
 #   6. Strategy 1.0 says BUY or SELL.
-#   7. Entry, stop-loss and take-profit are calculated.
-#   8. The spread is no more than 10% of the stop-loss.
-#   9. The stop-loss respects the broker's minimum distance.
-#  10. The position size fits the risk limit.
-#  11. The account has enough free margin.
+#   7. The live price is close to the last candle (price sanity).
+#   8. Entry, stop-loss and take-profit are calculated.
+#   9. The spread is no more than 10% of the stop-loss.
+#  10. The stop-loss respects the broker's minimum distance.
+#  11. The position size fits the risk limit.
+#  12. The account has enough free margin.
 
 import math
 import time as time_module
@@ -55,6 +56,7 @@ REASON_TEXT = {
     "H1_NEUTRAL": "H1 does not confirm a direction.",
     "HTF_DISAGREE": "H4 and H1 point in opposite directions.",
     "NO_ENTRY_PATTERN": "No M15 pullback entry on the latest candle.",
+    "PRICE_JUMP": "Live price is too far from the last candle close.",
     "SPREAD_TOO_WIDE": "Spread is too large compared to the stop-loss.",
     "STOP_TOO_CLOSE": "Stop-loss or target is closer than the broker allows.",
     "RISK_LIMIT": "Position would exceed the permitted risk.",
@@ -391,7 +393,7 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
         return _no_trade(symbol, reason, **trend_info)
 
     # --------------------------------------
-    # STEP 7: Entry, stop-loss and take-profit
+    # STEP 7: Live price and price sanity check
     # --------------------------------------
 
     tick = broker.tick(symbol)
@@ -424,12 +426,39 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
     bid = float(bid)
     ask = float(ask)
 
+    # The live price must be close to the last completed M15
+    # candle. A price far outside that range usually means a bad
+    # quote. Even when bid and ask agree with each other, both can
+    # be wrong by the same amount, so the spread check alone
+    # cannot catch it.
+    last_close = float(m15_data.iloc[-1]["close"])
+    atr_value = float(m15_data.iloc[-1]["atr_14"])
+
+    if cfg.MAX_PRICE_JUMP_ATR > 0 and atr_value > 0:
+
+        live_price = (bid + ask) / 2
+
+        price_jump_atr = abs(live_price - last_close) / atr_value
+
+        if price_jump_atr > cfg.MAX_PRICE_JUMP_ATR:
+            return _no_trade(
+                symbol,
+                "PRICE_JUMP",
+                f"Live price {live_price} is {price_jump_atr:.1f} ATR "
+                f"from the last M15 close {last_close} "
+                f"(limit {cfg.MAX_PRICE_JUMP_ATR}).",
+                price_jump_atr=price_jump_atr,
+                **trend_info
+            )
+
+    # --------------------------------------
+    # STEP 8: Entry, stop-loss and take-profit
+    # --------------------------------------
+
     # BUY trades enter at the ask price. SELL trades enter at the bid.
     entry_price = ask if signal == "BUY" else bid
     spread = ask - bid
     digits = int(info.digits)
-
-    atr_value = m15_data.iloc[-1]["atr_14"]
 
     try:
         levels = calculate_stop_loss_take_profit(
@@ -469,7 +498,7 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
         )
 
     # --------------------------------------
-    # STEP 8: Spread filter (10% of stop-loss)
+    # STEP 9: Spread filter (10% of stop-loss)
     # --------------------------------------
 
     spread_to_stop = spread / stop_distance
@@ -487,7 +516,7 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
         )
 
     # --------------------------------------
-    # STEP 9: Broker minimum stop distance
+    # STEP 10: Broker minimum stop distance
     # --------------------------------------
 
     minimum_distance = float(info.trade_stops_level) * float(info.point)
@@ -519,7 +548,7 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
     }
 
     # --------------------------------------
-    # STEP 10: Position size within the risk limit
+    # STEP 11: Position size within the risk limit
     # --------------------------------------
 
     try:
@@ -558,7 +587,7 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
     volume = sizing["position_size"]
 
     # --------------------------------------
-    # STEP 11: Free margin
+    # STEP 12: Free margin
     # --------------------------------------
 
     margin_needed = broker.margin_required(
