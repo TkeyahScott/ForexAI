@@ -15,4 +15,35 @@ __pycache__/
 
 # Operating system files
 .DS_Store
-Thumbs.db
+
+# Backtesting data 
+Thumbs.db# Backtesting data (large and re-creatable)
+backtesting/history/
+backtesting/results/
+__pycache__/
+*.pyc
+backtesting/history old timezone 1hr behind/AUDUSD_H1.csv
+backtesting/history old timezone 1hr behind/AUDUSD_H4.csv
+backtesting/history old timezone 1hr behind/AUDUSD_M15.csv
+backtesting/history old timezone 1hr behind/EURJPY_H1.csv
+backtesting/history old timezone 1hr behind/EURJPY_H4.csv
+backtesting/history old timezone 1hr behind/EURJPY_M15.csv
+backtesting/history old timezone 1hr behind/EURUSD_H1.csv
+backtesting/history old timezone 1hr behind/EURUSD_H4.csv
+backtesting/history old timezone 1hr behind/EURUSD_M15.csv
+backtesting/history old timezone 1hr behind/GBPJPY_H1.csv
+backtesting/history old timezone 1hr behind/GBPJPY_H4.csv
+backtesting/history old timezone 1hr behind/GBPJPY_M15.csv
+backtesting/history old timezone 1hr behind/GBPUSD_H1.csv
+backtesting/history old timezone 1hr behind/GBPUSD_H4.csv
+backtesting/history old timezone 1hr behind/GBPUSD_M15.csv
+backtesting/history old timezone 1hr behind/USDCAD_H1.csv
+backtesting/history old timezone 1hr behind/USDCAD_H4.csv
+backtesting/history old timezone 1hr behind/USDCAD_M15.csv
+backtesting/history old timezone 1hr behind/USDCHF_H1.csv
+backtesting/history old timezone 1hr behind/USDCHF_H4.csv
+backtesting/history old timezone 1hr behind/USDCHF_M15.csv
+backtesting/history old timezone 1hr behind/USDJPY_H1.csv
+backtesting/history old timezone 1hr behind/USDJPY_H4.csv
+backtesting/history old timezone 1hr behind/USDJPY_M15.csv
+backtesting/history old timezone 1hr behind/symbol_specs.json
