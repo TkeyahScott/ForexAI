@@ -1,4 +1,3 @@
-
 # ==========================================
 # FOREXAI: MARKET DATA ENGINE
 # ==========================================
@@ -25,15 +24,21 @@ def convert_broker_timestamps_to_utc(timestamps):
     """
     Convert MetaQuotes-Demo broker timestamps into UTC.
 
-    The broker uses:
-    - UTC+2 during European winter time.
-    - UTC+3 during European summer time.
+    The broker clock is always New York time plus 7 hours:
+    - UTC+2 while New York is on standard time (winter).
+    - UTC+3 while New York is on daylight time (summer).
 
-    The Europe/Athens timezone database handles the
-    seasonal daylight-saving transitions.
+    The broker therefore changes its clock on the UNITED STATES
+    daylight-saving dates, not the European ones. For about
+    three weeks in March and one week around the end of October
+    the two sets of dates disagree, and using European rules
+    would shift every candle by one hour in those weeks.
 
-    Ambiguous timestamps during the autumn clock change
-    must be distinguishable from their chronological context.
+    The America/New_York timezone database handles the
+    seasonal transitions.
+
+    The clock changes happen on Sundays while the forex market
+    is closed, so no candle falls inside a repeated or missing hour.
     """
 
     # Convert numeric timestamps into neutral datetime values.
@@ -45,15 +50,18 @@ def convert_broker_timestamps_to_utc(timestamps):
         utc=True
     ).dt.tz_localize(None)
 
-    # Interpret the datetime values as broker-local time.
-    broker_aware = broker_clock.dt.tz_localize(
-        "Europe/Athens",
+    # Broker time is New York time plus 7 hours.
+    new_york_clock = broker_clock - pd.Timedelta(hours=7)
+
+    # Interpret the result as New York local time.
+    new_york_aware = new_york_clock.dt.tz_localize(
+        "America/New_York",
         ambiguous="infer",
         nonexistent="raise"
     )
 
-    # Convert broker-local time into UTC.
-    return broker_aware.dt.tz_convert("UTC")
+    # Convert New York time into UTC.
+    return new_york_aware.dt.tz_convert("UTC")
 
 
 def convert_utc_to_trinidad_time(timestamps):
