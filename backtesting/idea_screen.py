@@ -191,6 +191,7 @@ def evaluate_samples(frame, split_ns):
     result = {
         "samples": count,
         "gross_mean": 0.0,
+        "gross_z": 0.0,
         "net_mean": 0.0,
         "net_z": 0.0,
         "pairs_positive": 0,
@@ -218,6 +219,15 @@ def evaluate_samples(frame, split_ns):
     # error this tiny as zero rather than dividing by it.
     result["net_z"] = (
         result["net_mean"] / error if error > 1e-9 else 0.0
+    )
+
+    # The same score before the spread is taken off.
+    gross_error = (
+        frame["move"].std(ddof=1) / math.sqrt(count) if count > 1 else 0.0
+    )
+
+    result["gross_z"] = (
+        result["gross_mean"] / gross_error if gross_error > 1e-9 else 0.0
     )
 
     # Each pair gets a vote.
@@ -504,30 +514,46 @@ def run_idea_screen(mode="dev"):
             for reason in outcome["reasons"]:
                 print(f"  - {reason}")
 
-        strongly_against = [
+        against_before_spread = [
             (key, horizon)
             for key, _, _ in IDEAS
             for horizon in HORIZONS
-            if results[(key, horizon)]["net_z"] <= -REQUIRED_Z
+            if results[(key, horizon)]["gross_z"] <= -REQUIRED_Z
         ]
 
-        if strongly_against:
+        negative_after_spread = sum(
+            1 for outcome in results.values()
+            if outcome["net_z"] <= -REQUIRED_Z
+        )
+
+        if negative_after_spread:
 
             print(
-                "\nThese moved clearly AGAINST their direction, even "
-                "before the spread:"
+                f"\n{negative_after_spread} of the {tests} tests were "
+                f"clearly negative AFTER the spread. When the average "
+                f"move is close to zero, the spread alone makes a "
+                f"trade lose money, so this mostly measures costs."
             )
 
-            for key, horizon in strongly_against:
+        if against_before_spread:
+
+            print(
+                "\nThese moved clearly AGAINST their direction even "
+                "BEFORE the spread was taken off:"
+            )
+
+            for key, horizon in against_before_spread:
                 print(
                     f"  {titles[key]} at {HORIZONS[horizon]} "
-                    f"({results[(key, horizon)]['net_z']:+.1f})"
+                    f"({results[(key, horizon)]['gross_z']:+.1f} standard "
+                    f"errors, average {results[(key, horizon)]['gross_mean']:+.3f} ATR)"
                 )
 
             print(
                 "Doing the opposite is a NEW idea chosen after seeing "
                 "this data. It would need to be written down and tested "
-                "on data it has never seen, not simply flipped."
+                "on data it has never seen, not simply flipped. Picking "
+                "the most extreme result out of 20 also exaggerates it."
             )
 
         print(

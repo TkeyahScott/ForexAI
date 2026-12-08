@@ -196,7 +196,7 @@ def eligible_mask(m15_times):
     # The evaluator runs two minutes after each candle closes.
     now = (close_time + pd.Timedelta(minutes=2)).dt.tz_convert("UTC")
 
-    weekday = now.dt.weekday.to_numpy()
+    weekday = now.dt.dayofweek.to_numpy()
     hour = now.dt.hour.to_numpy()
 
     # The weekly closure: Friday 22:00 to Sunday 22:00 UTC.

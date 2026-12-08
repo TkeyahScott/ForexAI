@@ -424,6 +424,21 @@ class TestEvaluateSamples(unittest.TestCase):
             any("pairs" in reason for reason in outcome["reasons"])
         )
 
+    def test_gross_score_ignores_the_spread(self):
+        # A small real move that the spread turns into a loss.
+        frame = make_samples(count=2000, mean=0.04, spread=0.5, cost=0.08)
+
+        outcome = evaluate_samples(frame, SPLIT)
+
+        self.assertGreater(outcome["gross_z"], 3)
+        self.assertLess(outcome["net_z"], 0)
+        self.assertFalse(outcome["passed"])
+
+    def test_gross_score_is_negative_when_price_moves_against(self):
+        frame = make_samples(count=2000, mean=-0.2, spread=1.0, cost=0.08)
+
+        self.assertLess(evaluate_samples(frame, SPLIT)["gross_z"], -3)
+
     def test_identical_samples_do_not_give_a_huge_score(self):
         frame = make_samples(count=600, mean=0.0, spread=0.0, cost=0.05)
 
