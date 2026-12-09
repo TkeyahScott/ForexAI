@@ -979,6 +979,8 @@ class MT5Broker:
             deals, day_start, convert_broker_timestamps_to_utc
         )
 
-        floating = sum(position.profit for position in positions)
+        floating = sum(
+            position.profit + position.swap for position in positions
+        )
 
         return daily_loss_from(realized, floating)

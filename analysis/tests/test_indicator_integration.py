@@ -231,4 +231,3 @@ if __name__ == "__main__":
 
         # Preserve the error details for troubleshooting.
         raise
-6
