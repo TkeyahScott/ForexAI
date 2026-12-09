@@ -228,25 +228,26 @@ def _check_dataset(dataframe, timeframe, indicator_columns):
 
 
 # ==========================================
-# MAIN EVALUATION
+# DATA AND TIMING CHECKS
 # ==========================================
 
-def evaluate_trade(symbol, symbol_data, broker, now=None):
+def check_data_and_timing(symbol, symbol_data, now, check_session=True):
     """
-    Evaluate one currency pair.
+    Steps 1 to 4: is the market data usable right now?
+
+    Checks that the data is present and clean, that the timeframes
+    line up, that the market is open, that the data is fresh and,
+    optionally, that London or New York is open.
 
     Args:
-        symbol: The broker's symbol name, e.g. "EURUSD".
-        symbol_data: Dict with processed "H4", "H1" and "M15"
-            DataFrames (output of the indicator pipeline).
-        broker: Object that provides live prices and account
-            information (see MT5Broker below).
-        now: Current UTC time. Defaults to the real clock.
-            Tests pass a fixed time here.
+        symbol: The broker's symbol name.
+        symbol_data: Dict with processed "H4", "H1" and "M15" frames.
+        now: Current UTC time (None uses the real clock).
+        check_session: False to skip the session check, so a person
+            choosing a trade by hand can be warned instead of blocked.
 
     Returns:
-        dict with: symbol, decision (BUY, SELL or NO TRADE),
-        reasons, message, plan and sizing.
+        None if the data is fine, otherwise a NO TRADE result.
     """
 
     if now is None:
@@ -349,48 +350,42 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
     # STEP 4: Trading session
     # --------------------------------------
 
-    if not _in_session(m15_close):
+    if check_session and not _in_session(m15_close):
         return _no_trade(symbol, "OUTSIDE_SESSION")
 
-    # --------------------------------------
-    # STEP 5: Trend strength (optional)
-    # --------------------------------------
+    return None
 
-    if cfg.MIN_TREND_GAP_ATR > 0:
 
-        latest_h4 = h4_data.iloc[-1]
+# ==========================================
+# THE ENTRY: PRICE, STOP, SIZE AND MARGIN
+# ==========================================
 
-        gap = abs(
-            float(latest_h4["ema_20"]) - float(latest_h4["ema_50"])
-        )
+def evaluate_entry(symbol, direction, symbol_data, broker, trend_info=None):
+    """
+    Steps 7 to 12: everything that happens AFTER a direction is
+    chosen, whether by Strategy 1.0 or by a person.
 
-        if gap < cfg.MIN_TREND_GAP_ATR * float(latest_h4["atr_14"]):
-            return _no_trade(symbol, "TREND_TOO_WEAK")
+    Checks the live price, builds the stop-loss and take-profit,
+    applies the spread rule and the broker's minimum stop distance,
+    sizes the position and checks the margin.
 
-    # --------------------------------------
-    # STEP 6: Strategy 1.0 signal
-    # --------------------------------------
+    Args:
+        symbol: The broker's symbol name.
+        direction: "BUY" or "SELL".
+        symbol_data: Dict with processed "H4", "H1" and "M15" frames.
+        broker: Object that provides live prices and account details.
+        trend_info: Optional extra fields to attach to the result.
 
-    analysis = analyze_market(h4_data, h1_data, m15_data)
+    Returns:
+        The same kind of result as evaluate_trade.
+    """
 
-    h4_trend = analysis["h4_trend"]
-    h1_trend = analysis["h1_trend"]
-    signal = analysis["entry_signal"]
+    if direction not in ("BUY", "SELL"):
+        raise ValueError("Direction must be BUY or SELL.")
 
-    trend_info = {"h4_trend": h4_trend, "h1_trend": h1_trend}
-
-    if signal not in ("BUY", "SELL"):
-
-        if h4_trend == "NEUTRAL":
-            reason = "H4_NEUTRAL"
-        elif h1_trend == "NEUTRAL":
-            reason = "H1_NEUTRAL"
-        elif h4_trend != h1_trend:
-            reason = "HTF_DISAGREE"
-        else:
-            reason = "NO_ENTRY_PATTERN"
-
-        return _no_trade(symbol, reason, **trend_info)
+    trend_info = trend_info or {}
+    m15_data = symbol_data["M15"]
+    signal = direction
 
     # --------------------------------------
     # STEP 7: Live price and price sanity check
@@ -633,6 +628,89 @@ def evaluate_trade(symbol, symbol_data, broker, now=None):
 
 
 # ==========================================
+# MAIN EVALUATION
+# ==========================================
+
+def evaluate_trade(symbol, symbol_data, broker, now=None):
+    """
+    Evaluate one currency pair.
+
+    Args:
+        symbol: The broker's symbol name, e.g. "EURUSD".
+        symbol_data: Dict with processed "H4", "H1" and "M15"
+            DataFrames (output of the indicator pipeline).
+        broker: Object that provides live prices and account
+            information (see MT5Broker below).
+        now: Current UTC time. Defaults to the real clock.
+            Tests pass a fixed time here.
+
+    Returns:
+        dict with: symbol, decision (BUY, SELL or NO TRADE),
+        reasons, message, plan and sizing.
+    """
+
+    if now is None:
+        now = pd.Timestamp.now(tz="UTC")
+    else:
+        now = _as_utc(now)
+
+    # Steps 1 to 4: data, timing and session.
+    problem = check_data_and_timing(symbol, symbol_data, now)
+
+    if problem:
+        return problem
+
+    h4_data = symbol_data["H4"]
+    h1_data = symbol_data["H1"]
+    m15_data = symbol_data["M15"]
+
+    # --------------------------------------
+    # STEP 5: Trend strength (optional)
+    # --------------------------------------
+
+    if cfg.MIN_TREND_GAP_ATR > 0:
+
+        latest_h4 = h4_data.iloc[-1]
+
+        gap = abs(
+            float(latest_h4["ema_20"]) - float(latest_h4["ema_50"])
+        )
+
+        if gap < cfg.MIN_TREND_GAP_ATR * float(latest_h4["atr_14"]):
+            return _no_trade(symbol, "TREND_TOO_WEAK")
+
+    # --------------------------------------
+    # STEP 6: Strategy 1.0 signal
+    # --------------------------------------
+
+    analysis = analyze_market(h4_data, h1_data, m15_data)
+
+    h4_trend = analysis["h4_trend"]
+    h1_trend = analysis["h1_trend"]
+    signal = analysis["entry_signal"]
+
+    trend_info = {"h4_trend": h4_trend, "h1_trend": h1_trend}
+
+    if signal not in ("BUY", "SELL"):
+
+        if h4_trend == "NEUTRAL":
+            reason = "H4_NEUTRAL"
+        elif h1_trend == "NEUTRAL":
+            reason = "H1_NEUTRAL"
+        elif h4_trend != h1_trend:
+            reason = "HTF_DISAGREE"
+        else:
+            reason = "NO_ENTRY_PATTERN"
+
+        return _no_trade(symbol, reason, **trend_info)
+
+    # Steps 7 to 12: the entry.
+    return evaluate_entry(
+        symbol, signal, symbol_data, broker, trend_info
+    )
+
+
+# ==========================================
 # EVALUATE THE WHOLE WATCHLIST
 # ==========================================
 
@@ -759,3 +837,148 @@ class MT5Broker:
             return None
 
         return account.margin_free
+
+    # --------------------------------------
+    # Account state, for the trade check
+    # --------------------------------------
+
+    def account_balance(self):
+        """Account balance, or None."""
+
+        import MetaTrader5 as mt5
+
+        account = mt5.account_info()
+
+        if account is None:
+            return None
+
+        return account.balance
+
+    def open_positions(self):
+        """
+        Trades that are open right now, with the money each risks.
+
+        Each item is {"symbol", "direction", "risk_money",
+        "assumed_risk"}. Risk is the loss if the stop-loss is hit,
+        measured from the price the trade opened at. A trade with no
+        stop-loss has no known risk, so the normal risk per trade is
+        assumed and assumed_risk is True.
+        """
+
+        import MetaTrader5 as mt5
+
+        from risk_management.account_state import assumed_position_risk
+
+        positions = mt5.positions_get()
+
+        if positions is None:
+            raise RuntimeError(
+                f"Could not read open positions: {mt5.last_error()}"
+            )
+
+        balance = self.account_balance()
+
+        result = []
+
+        for position in positions:
+
+            is_buy = position.type == mt5.POSITION_TYPE_BUY
+
+            direction = "BUY" if is_buy else "SELL"
+
+            if position.sl and position.sl > 0:
+
+                order_type = (
+                    mt5.ORDER_TYPE_BUY if is_buy else mt5.ORDER_TYPE_SELL
+                )
+
+                profit = mt5.order_calc_profit(
+                    order_type,
+                    position.symbol,
+                    position.volume,
+                    position.price_open,
+                    position.sl
+                )
+
+                if profit is None:
+                    raise RuntimeError(
+                        f"Could not calculate the risk of "
+                        f"{position.symbol}: {mt5.last_error()}"
+                    )
+
+                # A stop-loss past the entry in the profitable
+                # direction locks in a gain, so nothing is at risk.
+                risk = abs(profit) if profit < 0 else 0.0
+
+                assumed = False
+
+            else:
+
+                if balance is None:
+                    raise RuntimeError("Could not read the balance.")
+
+                risk = assumed_position_risk(balance)
+
+                assumed = True
+
+            result.append({
+                "symbol": position.symbol,
+                "direction": direction,
+                "risk_money": float(risk),
+                "assumed_risk": assumed
+            })
+
+        return result
+
+    def daily_loss(self, now=None):
+        """
+        Money lost so far in the current forex day, as a positive
+        number (0 if the day is break-even or ahead).
+
+        Counts closed trades since 17:00 New York time and the
+        current profit or loss on open trades.
+        """
+
+        from datetime import timedelta
+
+        import MetaTrader5 as mt5
+
+        from data.market_data import convert_broker_timestamps_to_utc
+        from risk_management.account_state import (
+            daily_loss_from,
+            forex_day_start,
+            realized_result_since
+        )
+
+        moment = (
+            pd.Timestamp.now(tz="UTC") if now is None else _as_utc(now)
+        )
+
+        day_start = forex_day_start(moment)
+
+        # Ask for a generous window, then keep only deals after the
+        # day began. This avoids depending on how MT5 reads the dates.
+        deals = mt5.history_deals_get(
+            (day_start - timedelta(hours=12)).to_pydatetime(),
+            (moment + timedelta(hours=12)).to_pydatetime()
+        )
+
+        if deals is None:
+            raise RuntimeError(
+                f"Could not read today's deals: {mt5.last_error()}"
+            )
+
+        positions = mt5.positions_get()
+
+        if positions is None:
+            raise RuntimeError(
+                f"Could not read open positions: {mt5.last_error()}"
+            )
+
+        realized = realized_result_since(
+            deals, day_start, convert_broker_timestamps_to_utc
+        )
+
+        floating = sum(position.profit for position in positions)
+
+        return daily_loss_from(realized, floating)
