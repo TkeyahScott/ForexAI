@@ -1,386 +1,266 @@
-ForexAI
-KeyS Devs
-23/11/2026
+# ForexAI
 
+ForexAI KeyS Devs. Last updated 9 December 2026.
 
-ForexAI is a Python-based Forex market analysis and trading-system project that connects to MetaTrader 5 (MT5) to retrieve, organise and analyse market data.
+ForexAI is a Python project that connects to MetaTrader 5 (MT5), retrieves Forex market data, analyses it, and checks proposed trades against risk rules. It also contains a backtesting toolkit that was used to test a trading strategy honestly.
 
-The project is being developed in stages. Its intended direction is a semi-automated trading assistant: it will analyse market conditions and present potential trade opportunities for the user to review and approve. It is not intended to place trades without explicit user approval.
+> **Read this first.** The first strategy built here, Strategy 1.0, **did not show a profitable edge** when backtested on about 18 months of data. Five other entry ideas were screened and **none passed**. ForexAI does not currently produce trading signals worth acting on. Do not use it with real money. It never places trades: it only reads data and reports.
 
-Development status: Phase 3 completed — Technical Indicators and Market Data Analysis Pipeline. Phase 4 — Trade Analysis and Signal Generation — is the next development stage.
+## What ForexAI is today
 
-Important: ForexAI is currently a development/demo project. Although market data retrieval and technical-indicator processing have been implemented and tested, trade analysis and signal generation are still under development. The system does not currently provide validated trading signals or place trades. No profitability is guaranteed. Do not connect the project to a live account or use real funds during development and testing.
+The project began as a plan for a semi-automated trading assistant. Testing showed that the strategy at its centre does not beat chance, so the project now has two useful parts:
 
-Project goals
+1. **A trade check.** You choose a pair and a direction. ForexAI runs 14 checks (data quality, spread, stop-loss, position size, margin, account-wide limits) and answers GO or NO-GO with the reason for every check. The decision stays with you.
+2. **A backtesting toolkit.** It replays history through the same checks the live system uses, compares a strategy against random entries, and keeps a locked-away test period so results cannot be quietly tuned.
 
-The longer-term project is intended to include:
+## Development status
 
-Market data collection from MetaTrader 5.
+### Completed
 
-Analysis across a selected Forex watchlist and multiple chart timeframes.
+- Market data retrieval from MT5 for eight pairs across M15, H1 and H4, excluding the candle that is still forming.
+- Broker-time to UTC conversion, with Trinidad and Tobago time for user-facing times.
+- EMA20, EMA50, RSI14 and ATR14 indicators and a pipeline that adds them to each dataset.
+- A data validator (duplicates, ordering, price integrity).
+- **Strategy 1.0** (rules below) and an **evaluator** that applies 12 checks and returns BUY, SELL or NO TRADE with a reason code.
+- Risk-based position sizing and margin checks using MT5's own calculations.
+- **Backtester**, **random-entry baselines**, a **locked-away holdout period**, a **signal quality check**, a **spread diagnostic** and a pre-registered **idea screen**.
+- **Account-wide limits** (open trades, currency exposure, total risk, daily loss).
+- **Trade check**, which uses all of the above on a live pair.
 
-Technical indicators and independently testable strategy modules.
+### Not built
 
-Rule-based market analysis and potential trade-signal generation.
+- A market scan table across all eight pairs.
+- A browser dashboard. The tools run in the terminal.
+- A watcher that warns about open trades with no stop-loss.
+- Any order placement. This is deliberate.
+- A strategy that has passed testing.
 
-Risk-management checks before a trade idea can be presented.
+## What the testing found
 
-A dashboard for reviewing analysis and proposed trades.
+All results below are from the **development period** (December 2024 to June 2026), using about 2.1 years of M15, H1 and H4 history from a MetaQuotes-Demo account.
 
-Explicit user approval before any trade execution.
+| Test | Result |
+|---|---|
+| Strategy 1.0 backtest | 2,797 trades, 29.6% won, average **-0.14 R** per trade, profit factor 0.81 |
+| Random direction entries (same stops and costs) | average -0.10 R |
+| Trend-only entries at random times | average -0.12 R |
+| Strategy vs random entries | **Not clearly different** |
+| Signal quality | After a signal, price moved slightly *against* it over 1 to 8 hours |
+| Idea screen (5 ideas, 4 time windows) | **None passed** a 3.5 standard-error bar after the spread |
 
-Performance tracking, backtesting and strategy evaluation.
+R is the amount risked on a trade. A result of -0.14 R means the average trade lost 14% of what it risked.
 
-These are project goals, not claims that all features are already implemented.
+What this means:
 
-Current development status
+- With a 1.5 x ATR stop and a 2:1 target, a trade needs to win about one in three just to break even before costs. Random entries won about 31% and the strategy 29.6%.
+- Changing stops, targets or sessions would only fit noise. The entry rule itself showed no usable edge.
+- About 44% of Strategy 1.0 signals were rejected for a spread wider than 10% of the stop-loss. The spread filter is working, and it is not the cause of the losses.
+- The holdout period (from 2026-06-08) has **not** been opened. Any future idea must be written down first, screened on the development period, and then looked at on the holdout once.
 
-Completed
+### Limits of the testing
 
-Created the Python project structure.
+- Only about 2.1 years of history is available from the demo account.
+- Swap, slippage and margin are not modelled in the backtest. Commission is set to zero. Money results use today's tick values, so the R figures are more reliable.
+- Results on different pairs move together, so the true uncertainty is larger than the standard errors shown.
+- A demo account's spreads may differ from a live account's.
 
-Set up a Python virtual environment.
+## Strategy 1.0 (as implemented)
 
-Installed and tested the core Python libraries.
+- **H4 trend.** Bullish when EMA20 is above EMA50 and the close is above EMA20. Bearish is the mirror image.
+- **H1 confirmation.** Bullish when EMA20 is above EMA50 and RSI14 is above 50. Bearish is the mirror image.
+- **M15 entry.** For a BUY: H4 and H1 both bullish, the candle touches or dips below EMA20, closes back above it, is bullish, and RSI14 is above 50. A SELL is the mirror image.
+- **Levels.** Stop-loss is 1.5 x the M15 ATR14. Take-profit is twice the stop distance.
+- **Risk.** 1% of the account balance per trade.
 
-Connected Python to the MetaTrader 5 desktop terminal using a demo account.
+The evaluator then applies these checks in order and stops at the first failure: data present and clean, timeframes aligned, market open, data fresh, London or New York session, optional trend strength, the signal, live price sanity (within 2 ATR of the last candle), spread (at most 10% of the stop), the broker's minimum stop distance, position size within the risk limit, and free margin.
 
-Retrieved historical EURUSD candlestick data.
+## The trade check
 
-Implemented market-data retrieval for the initial eight-pair watchlist.
+With MT5 open and logged in to a demo account:
 
-Implemented historical candle retrieval across M15, H1 and H4 timeframes.
+```
+python -m dashboard.trade_check EURUSD BUY
+```
 
-Excluded the currently forming candle from completed-candle analysis.
+It prints each check as PASS, FAIL, WARN or SKIPPED with a plain reason, then the plan (entry, stop-loss, take-profit, lots, money at risk, reward per 1 risk after the spread) and a verdict. A FAIL means NO-GO. A WARN (trading outside London and New York, or a trend that does not back your direction) is shown but does not block. The check never places an order.
 
-Implemented broker timestamp conversion using the agreed EBT → UTC → TT approach.
+A trade with no stop-loss has unknown risk, so the check assumes the normal 1% and shows a warning. It cannot stop you from moving or removing a stop after you enter a trade, because it only reads. Removing a stop-loss in the hope that price will come back is how small losses become large ones.
 
-Standardised UTC as the internal timestamp reference for data processing.
+### Account-wide limits
 
-Added Trinidad and Tobago time conversion for user-facing timestamps.
+Set in `config/risk_config.py`. They are risk choices, not facts, so change them to suit you.
 
-Added seasonal European broker-time handling for the current MetaQuotes-Demo configuration.
+| Limit | Default |
+|---|---|
+| Open trades at once | 3 |
+| Trades leaning the same way on one currency | 2 |
+| Total money at risk | 3% of the balance |
+| Daily loss (including the risk of the new trade) | 3% of the balance |
 
-Implemented EMA20 and EMA50 calculations.
+BUY EURUSD is long EUR and short USD. SELL USDCHF is short USD and long CHF. Both are short the US dollar, so the currency limit counts them together. The forex day is measured from 17:00 New York time.
 
-Implemented RSI14 calculations.
+## What is verified and what is not
 
-Implemented ATR14 calculations.
+| Item | Status |
+|---|---|
+| Data retrieval, indicators and candle timestamps | Verified on a demo account. Every weekend's market open lands at 17:00 New York time. |
+| Evaluator, position sizing and margin | Verified on a demo account, using pretend trades. |
+| Trade check on live data | Verified on a demo account. |
+| Balance and daily loss for closed trades | Verified: matched the account balance to the cent. |
+| Risk of an open trade that has a stop-loss | **Not yet verified** against the terminal. |
+| Daily limit resetting after 17:00 New York time | **Not yet verified.** |
+| Any broker other than MetaQuotes-Demo | **Not verified.** |
+| Any live account | **Not tested and not recommended.** |
 
-Created a technical-indicator pipeline to enrich market datasets with the calculated indicators.
+## Initial Forex watchlist
 
-Added unit and integration tests for the technical indicators and processing pipeline.
+EURUSD, USDJPY, GBPUSD, EURJPY, GBPJPY, AUDUSD, USDCAD and USDCHF. Broker symbol names can differ (for example with a suffix), so check the names in the connected terminal.
 
-Successfully tested the live indicator pipeline across all 24 symbol/timeframe datasets (8 currency pairs × 3 timeframes).
+## Market data and timeframes
 
-Verified that all 24 datasets were successfully processed with all four technical indicators.
+ForexAI retrieves completed candles for M15, H1 and H4, giving 24 datasets across the eight pairs. The forming candle is excluded. MT5 can return fewer candles than requested if the terminal has not downloaded enough history, and its local history for a pair can occasionally be out of date. The evaluator rejects stale or misaligned data instead of trading on it.
 
-Committed and pushed the completed timestamp-conversion and indicator-pipeline updates to GitHub.
+## Timezone handling
 
-In progress / planned
+Broker time to UTC to Trinidad time (TT).
 
-Develop the multi-timeframe trade-analysis engine.
+- **Broker time.** The MetaQuotes-Demo clock is **New York time plus 7 hours**. That is UTC+2 while the US is on standard time and UTC+3 while it is on daylight time, and it changes on **US** daylight-saving dates, not European ones. An earlier version of this project used European rules, which put candle times one hour off for about nine weeks in two years. This was found by checking that the forex week opens at 17:00 New York time and has been fixed.
+- **UTC** is the internal standard for processing and indicators.
+- **TT** is used for user-facing times. Trinidad and Tobago has no daylight saving.
+- Run `python -m backtesting.download_history` and read its timestamp check before using a different broker: nearly every weekend should open at 17:00 New York time.
 
-Implement H4 trend identification.
+## Technology
 
-Implement H1 trend and momentum confirmation.
+- Python
+- MetaTrader 5 Python integration
+- pandas and NumPy
 
-Develop M15 pullback and reclaim entry conditions.
+The project does not currently use a web framework, charting library or database. Streamlit, Matplotlib and SQLite were considered for a future dashboard but are not part of the project.
 
-Implement BUY, SELL and NO TRADE signal decisions.
+## Project structure
 
-Calculate potential entry, stop-loss and take-profit levels.
-
-Implement risk/reward assessment and risk-management validation.
-
-Add independent strategy testing and validation.
-
-Implement historical backtesting and performance evaluation.
-
-Build the analysis and approval dashboard.
-
-Add demo-only trade execution after the analysis and risk-management components have been tested.
-
-Add performance tracking and reporting.
-
-Initial Forex watchlist
-
-The initial watchlist contains these eight currency pairs:
-
-EURUSD
-
-USDJPY
-
-GBPUSD
-
-EURJPY
-
-GBPJPY
-
-AUDUSD
-
-USDCAD
-
-USDCHF
-
-The broker may use a suffix or a different symbol format. ForexAI discovers and verifies the exact symbol names in MT5 rather than assuming that the names above are available exactly as written.
-
-Market data and timeframes
-
-ForexAI currently retrieves completed historical candlestick data across three timeframes:
-
-M15: 15-minute candles.
-
-H1: 1-hour candles.
-
-H4: 4-hour candles.
-
-This provides 24 possible market datasets across the eight currency pairs.
-
-The currently forming candle is excluded from the completed-candle analysis so that indicators and future strategy decisions are based on completed price data.
-
-Technical indicators
-
-The technical-indicator pipeline currently calculates four indicators:
-
-EMA20: 20-period Exponential Moving Average.
-
-EMA50: 50-period Exponential Moving Average.
-
-RSI14: 14-period Relative Strength Index.
-
-ATR14: 14-period Average True Range.
-
-The indicators are calculated for each available symbol and timeframe dataset.
-
-The pipeline preserves the original market data while adding the indicator values for subsequent analysis.
-
-Timezone handling
-
-ForexAI uses a consistent timestamp-conversion process:
-
-EBT → UTC → TT
-
-EBT (European Broker Time): Used to interpret the broker's server-time timestamps for the current MetaQuotes-Demo configuration.
-
-UTC: The internal standard for data processing, timestamp alignment, indicator calculations and database storage.
-
-TT (Trinidad and Tobago Time): Used for user-facing information, including displayed timestamps and reports.
-
-European broker time changes seasonally between UTC+2 and UTC+3. The conversion uses European timezone rules rather than a permanently fixed offset.
-
-Trinidad and Tobago does not observe daylight saving time. User-facing timestamps are intended to use Trinidad local time with a 12-hour clock and AM/PM format.
-
-The current broker-time interpretation must be verified before connecting ForexAI to a different broker or server configuration.
-
-Initial trading strategy
-
-The first planned strategy uses a multi-timeframe analysis approach:
-
-H4 — Main trend: Identify the broader bullish or bearish market direction using EMA20 and EMA50, with price confirmation.
-
-H1 — Trend and momentum confirmation: Check whether the shorter-term trend and RSI14 agree with the H4 direction.
-
-M15 — Entry conditions: Identify a potential pullback and reclaim entry, with RSI confirmation.
-
-Risk assessment: Use ATR14 to help assess stop-loss distance and evaluate the potential risk/reward.
-
-The intended signal decisions are:
-
-BUY: Conditions support a potential buy opportunity.
-
-SELL: Conditions support a potential sell opportunity.
-
-NO TRADE: Conditions are conflicting, incomplete or do not satisfy the strategy rules.
-
-This is the initial Strategy 1.0 design. The rules will be implemented, tested and refined. Additional indicators, strategies and price-action techniques may be incorporated as development progresses.
-
-The strategy has not yet been validated through backtesting or demo forward-testing. Its rules should not be interpreted as proven profitable.
-
-Technology
-
-Python — application and analysis logic
-
-MetaTrader 5 Python integration — terminal connection and market data
-
-Pandas — tabular market data and timestamp processing
-
-NumPy — numerical operations
-
-Streamlit — planned dashboard
-
-Matplotlib — planned charts and visual analysis
-
-SQLite — planned local data/performance storage
-
-The installed dependencies are listed in requirements.txt.
-
-Project structure
-
+```
 ForexAI/
-├── analysis/
-│   ├── tests/
-│   │   ├── test_indicator_integration.py
-│   │   ├── test_indicator_pipeline.py
-│   │   └── test_technical_indicators.py
-│   ├── indicator_pipeline.py
-│   └── technical_indicators.py
-├── config/                       # Future application configuration
-├── dashboard/                    # Future dashboard
-├── data/
-│   ├── market_data.py            # Historical candle retrieval and timestamp conversion
-│   ├── test_market_configuration.py
-│   ├── test_market_data.py
-│   └── test_multi_timeframe.py
-├── risk_management/               # Future risk checks
-├── trading_engine/
-│   ├── mt5_connection.py         # MT5 connection diagnostic
-│   └── __init__.py
+├── analysis/            indicators, the indicator pipeline and the Strategy 1.0 analyzer
+├── backtesting/         history download, replay engine, baselines, idea screen, holdout guard
+├── config/              strategy_config.py, backtest_config.py, risk_config.py
+├── dashboard/           the trade check
+├── data/                market data retrieval, validation and timestamp conversion
+├── risk_management/     position sizing, account-wide limits, daily loss arithmetic
+├── trading_engine/      MT5 connection, the evaluator and the live test scripts
 ├── .gitignore
 ├── main.py
 ├── README.md
 └── requirements.txt
+```
 
-Some folders are currently placeholders for planned components. The project structure will expand as additional features are developed.
+Each folder has a `tests/` subfolder or test files beside the code. Look inside the folders for the full list of files.
 
-Requirements
+## Configuration
 
-Windows (the current development environment)
+All tunable numbers are in `config/`:
 
-Python installed
+- `strategy_config.py` has the ATR stop multiplier, reward ratio, risk per trade, spread limit, price-sanity limit, sessions and margin use.
+- `risk_config.py` has the account-wide limits.
+- `backtest_config.py` has the history length, starting balance, commission and the holdout date.
 
-MetaTrader 5 desktop terminal installed and running
+**Do not change strategy settings after looking at backtest results** to make them look better on the same data. That makes the results less trustworthy, not more.
 
-Access to an MT5 demo account for development testing
+## Requirements
 
-VS Code or another Python editor (recommended)
+- Windows (the current development environment)
+- Python
+- The MetaTrader 5 desktop terminal, running and signed in to a **demo** account
+- A code editor such as VS Code (recommended)
 
-Setup
+## Setup
 
-1. Clone the repository
+1. Get the project folder (`git clone` the repository URL, or open the folder you already have).
+2. Create and activate a virtual environment from the project root in PowerShell:
 
-If you are setting up the project from GitHub:
+   ```
+   python -m venv .venv
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+   .\.venv\Scripts\Activate.ps1
+   ```
 
-git clone <YOUR-REPOSITORY-URL>
-cd ForexAI
+3. Install the dependencies:
 
-Replace <YOUR-REPOSITORY-URL> with the actual repository URL.
+   ```
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements.txt
+   ```
 
-If you already have the project folder on your computer, open that folder in VS Code and skip the clone step.
+   If `requirements.txt` is empty, install the three packages the project needs: `python -m pip install MetaTrader5 pandas numpy`.
+4. Open MT5 and sign in to the demo account. Keep it running for the live tests.
 
-2. Create and activate a virtual environment
+## Running the tests
 
-Run these commands from the project root in PowerShell:
+Run from the project root with the virtual environment activated. Tests marked **live** need MT5 running and only read data.
 
-python -m venv .venv
+Unit tests (no MT5 needed):
 
-If PowerShell blocks activation scripts, allow script execution for the current terminal session and activate the environment:
-
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
-.\.venv\Scripts\Activate.ps1
-
-When activated, the terminal prompt should show (.venv).
-
-3. Install dependencies
-
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-
-4. Start MetaTrader 5
-
-Open the MT5 desktop terminal and sign in to the demo account. Keep the terminal running while testing the Python connection.
-
-Running the current tests
-
-Run commands from the ForexAI project root, with the virtual environment activated.
-
-Test the MT5 connection
-
-python .\trading_engine\mt5_connection.py
-
-This diagnostic checks whether Python can connect to the running MT5 terminal and retrieve a sample quote and recent candles.
-
-Test historical market-data retrieval
-
-python -m data.test_market_data
-
-The market-data test checks historical candle retrieval from the connected MT5 terminal.
-
-Test market configuration and timestamp conversion
-
-python -m data.test_market_configuration
-
-This test checks the broker timestamp conversion into UTC.
-
-Test multi-timeframe market data
-
-python -m data.test_multi_timeframe
-
-This test checks the retrieval and processing of the eight currency pairs across M15, H1 and H4.
-
-Test technical indicators
-
+```
 python -m analysis.tests.test_technical_indicators
-
-This test checks the individual EMA, RSI and ATR calculations.
-
-Test the indicator pipeline
-
 python -m analysis.tests.test_indicator_pipeline
+python -m data.tests.test_broker_clock_conversion
+python -m trading_engine.tests.test_trade_evaluator
+python -m trading_engine.tests.test_trade_split
+python -m risk_management.tests.test_portfolio_rules
+python -m risk_management.tests.test_account_state
+python -m dashboard.tests.test_trade_check
+python -m backtesting.tests.test_backtester
+python -m backtesting.tests.test_signal_quality
+python -m backtesting.tests.test_ideas
+```
 
-This test checks that the technical-indicator pipeline correctly enriches market-data datasets.
+Live tests (read-only):
 
-Test live indicator integration
-
+```
 python -m analysis.tests.test_indicator_integration
+python -m data.tests.test_market_configuration
+python -m trading_engine.tests.test_live_data_timing
+python -m trading_engine.tests.test_live_trade_evaluation
+python -m trading_engine.tests.test_live_whatif_sizing
+python -m dashboard.tests.test_live_account_state
+```
 
-This integration test checks the retrieval of live market datasets and verifies that the four technical indicators are successfully added to each available dataset.
+## Running the backtests
 
-Market-data notes
+```
+python -m backtesting.download_history      # saves history and prints a coverage and timestamp report
+python -m backtesting.run_backtest          # development period
+python -m backtesting.run_baseline          # strategy against random entries
+python -m backtesting.signal_quality        # does price move the way the signal says?
+python -m backtesting.diagnose_spreads      # why signals are rejected for spread
+python -m backtesting.idea_screen           # the pre-registered Strategy 2 ideas
+```
 
-Candle timestamps are converted to UTC for consistent internal processing.
+These default to the **development period**. Adding `holdout` opens the locked-away period. It asks you to type YES and records every look in `backtesting/results/holdout_access.log`, because each extra look makes the holdout less trustworthy. Downloaded history and results are large and re-creatable, so they are not committed.
 
-User-facing timestamps are converted to Trinidad and Tobago local time.
+## Safety and development principles
 
-The current historical-data function starts from candle position 1, which skips the candle that is still forming.
+- Use a demo account only. Do not connect this project to a live account.
+- ForexAI never places orders. It reads data and reports.
+- A proposed trade must not bypass the risk checks.
+- Keep the stop-loss you planned. Do not move or remove it after entering a trade.
+- A strategy needs to survive costs, a baseline comparison and a single look at unseen data before any real use.
+- Results from a backtest or a demo account do not guarantee future performance.
+- An AI language model may help explain results but must not invent signals or override the risk controls.
 
-MT5 can return fewer historical candles than requested if the terminal does not have enough history downloaded or available.
+## Version control
 
-Tick volume represents the number of price updates/ticks recorded for a candle; it is not necessarily the number of transactions.
+The project uses Git on the `main` branch.
 
-Broker symbol names, timestamp behaviour and available history must be checked in the connected MT5 terminal.
-
-The current broker-time conversion is configured around the observed MetaQuotes-Demo server behaviour and should be verified before use with another broker.
-
-Safety and development principles
-
-Development and initial testing should use an MT5 demo account only.
-
-The system must not place a trade without explicit user approval.
-
-A proposed trade must not bypass risk-management checks.
-
-Stop-loss and position-sizing rules must be validated before any execution feature is enabled.
-
-Strategy performance must be evaluated with historical testing and demo forward-testing, including transaction costs and slippage.
-
-Backtested or demo results do not guarantee future performance.
-
-An AI language model may help explain results, but must not invent market signals or override deterministic risk controls.
-
-Version control
-
-The project uses Git. The primary branch is main.
-
-Useful commands:
-
+```
 git status
-git add .
+git add <files>
 git commit -m "Describe your changes"
 git log -1 --oneline
+```
 
-The .gitignore file excludes the virtual environment, Python cache files, local environment files and editor settings. Do not commit passwords, API keys, account credentials or other secrets.
+`.gitignore` excludes the virtual environment, Python caches, environment files and the downloaded backtest data. Do not commit passwords, API keys, account details or other secrets.
 
-Disclaimer
+## Disclaimer
 
-Forex trading involves substantial risk and may not be suitable for everyone. ForexAI is an educational software-development project, not financial advice or a guarantee of returns. Always test thoroughly in a demo environment before considering any live use.
+Forex trading involves substantial risk of loss and is not suitable for everyone. ForexAI is an educational software project. It is not financial advice and does not guarantee any return. The testing in this repository found no profitable strategy. Do not trade real money based on it.
